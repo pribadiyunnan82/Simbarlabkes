@@ -88,6 +88,7 @@ export interface InventorySyncPayload {
     auditLogs: any[];
     orderRequests?: any[];
     purchaseOrders?: any[];
+    sarpras?: any;
   };
 }
 

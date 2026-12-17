@@ -4,6 +4,11 @@ import {
   inventoryItems,
   orderRequests,
   purchaseOrders,
+  sarprasAssets,
+  sarprasLoans,
+  sarprasMaintenances,
+  sarprasRooms,
+  sarprasSettings,
   workspaceSnapshots,
 } from './schema.ts';
 
@@ -51,6 +56,19 @@ export async function saveWorkspaceSnapshot(
     const rawItems = Array.isArray(data.items) ? data.items : [];
     const rawOrders = Array.isArray(data.orderRequests) ? data.orderRequests : [];
     const rawPOs = Array.isArray(data.purchaseOrders) ? data.purchaseOrders : [];
+    const sarprasObj =
+      data.sarpras && typeof data.sarpras === 'object'
+        ? (data.sarpras as Record<string, unknown>)
+        : null;
+    const rawSarprasRooms = sarprasObj && Array.isArray(sarprasObj.rooms) ? sarprasObj.rooms : [];
+    const rawSarprasAssets = sarprasObj && Array.isArray(sarprasObj.assets) ? sarprasObj.assets : [];
+    const rawSarprasLoans = sarprasObj && Array.isArray(sarprasObj.loans) ? sarprasObj.loans : [];
+    const rawSarprasMaintenances =
+      sarprasObj && Array.isArray(sarprasObj.maintenances) ? sarprasObj.maintenances : [];
+    const rawSarprasSettings =
+      sarprasObj && sarprasObj.settings && typeof sarprasObj.settings === 'object'
+        ? (sarprasObj.settings as Record<string, unknown>)
+        : null;
 
     await db.transaction(async (tx) => {
       await tx.delete(inventoryItems).where(eq(inventoryItems.userId, userId));
@@ -105,6 +123,106 @@ export async function saveWorkspaceSnapshot(
             updatedAt: now,
           }))
         );
+      }
+
+      if (sarprasObj) {
+        await tx.delete(sarprasRooms).where(eq(sarprasRooms.userId, userId));
+        if (rawSarprasRooms.length > 0) {
+          await tx.insert(sarprasRooms).values(
+            rawSarprasRooms.map((r: any) => ({
+              userId,
+              externalId: String(r.id || ''),
+              kodeRuangan: String(r.kodeRuangan || ''),
+              namaRuangan: String(r.namaRuangan || ''),
+              tipe: String(r.tipe || 'Kelas'),
+              penanggungJawab: String(r.penanggungJawab || ''),
+              kapasitas: Math.max(0, Math.round(Number(r.kapasitas) || 0)),
+              kondisi: String(r.kondisi || 'Baik'),
+              payload: r,
+              updatedAt: now,
+            }))
+          );
+        }
+
+        await tx.delete(sarprasAssets).where(eq(sarprasAssets.userId, userId));
+        if (rawSarprasAssets.length > 0) {
+          await tx.insert(sarprasAssets).values(
+            rawSarprasAssets.map((a: any) => ({
+              userId,
+              externalId: String(a.id || ''),
+              kodeBarang: String(a.kodeBarang || ''),
+              namaBarang: String(a.namaBarang || ''),
+              kategori: String(a.kategori || ''),
+              roomExternalId: String(a.roomId || ''),
+              jumlah: Math.max(0, Math.round(Number(a.jumlah) || 0)),
+              jumlahDipinjam: Math.max(0, Math.round(Number(a.jumlahDipinjam) || 0)),
+              kondisi: String(a.kondisi || 'Baik'),
+              tanggalPengadaan: String(a.tanggalPengadaan || ''),
+              sumberDana: String(a.sumberDana || ''),
+              nomorSeriTipe: a.nomorSeriTipe ? String(a.nomorSeriTipe) : null,
+              payload: a,
+              updatedAt: now,
+            }))
+          );
+        }
+
+        await tx.delete(sarprasLoans).where(eq(sarprasLoans.userId, userId));
+        if (rawSarprasLoans.length > 0) {
+          await tx.insert(sarprasLoans).values(
+            rawSarprasLoans.map((l: any) => ({
+              userId,
+              externalId: String(l.id || ''),
+              kodeTransaksi: String(l.kodeTransaksi || ''),
+              namaPeminjam: String(l.namaPeminjam || ''),
+              assetExternalId: String(l.assetId || ''),
+              jumlah: Math.max(1, Math.round(Number(l.jumlah) || 1)),
+              tanggalPinjam: String(l.tanggalPinjam || ''),
+              rencanaKembali: String(l.rencanaKembali || ''),
+              status: String(l.status || 'Dipinjam'),
+              payload: l,
+              updatedAt: now,
+            }))
+          );
+        }
+
+        await tx.delete(sarprasMaintenances).where(eq(sarprasMaintenances.userId, userId));
+        if (rawSarprasMaintenances.length > 0) {
+          await tx.insert(sarprasMaintenances).values(
+            rawSarprasMaintenances.map((m: any) => ({
+              userId,
+              externalId: String(m.id || ''),
+              kodePerawatan: String(m.kodePerawatan || ''),
+              assetExternalId: String(m.assetId || ''),
+              jenis: String(m.jenis || 'Perawatan Rutin'),
+              tanggalJadwal: String(m.tanggalJadwal || ''),
+              estimasiBiaya: String(Number(m.estimasiBiaya) || 0),
+              status: String(m.status || 'Terjadwal'),
+              payload: m,
+              updatedAt: now,
+            }))
+          );
+        }
+
+        if (rawSarprasSettings) {
+          await tx
+            .insert(sarprasSettings)
+            .values({
+              userId,
+              namaInstansi: String(rawSarprasSettings.namaInstansi || 'Instansi'),
+              tahunAjaran: String(rawSarprasSettings.tahunAjaran || '2026 / 2027'),
+              payload: rawSarprasSettings,
+              updatedAt: now,
+            })
+            .onConflictDoUpdate({
+              target: sarprasSettings.userId,
+              set: {
+                namaInstansi: String(rawSarprasSettings.namaInstansi || 'Instansi'),
+                tahunAjaran: String(rawSarprasSettings.tahunAjaran || '2026 / 2027'),
+                payload: rawSarprasSettings,
+                updatedAt: now,
+              },
+            });
+        }
       }
     });
 

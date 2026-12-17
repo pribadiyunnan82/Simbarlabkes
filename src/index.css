@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @media print {
   /* Hide all navigation, sidebars, buttons, filter panels, footers, and non-data UI */
@@ -135,6 +136,23 @@
     width: 100% !important;
     border: none !important;
     box-shadow: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  /* Preserve Sarpras barcode sticker borders when printing */
+  .sarpras-barcode-card {
+    border: 1.5px solid #0f172a !important;
+    border-radius: 6px !important;
+    padding: 10px !important;
+    page-break-inside: avoid !important;
+    background: #ffffff !important;
+  }
+
+  /* Preserve clean Sarpras official report framing */
+  .sarpras-report-sheet {
+    background: #ffffff !important;
+    color: #0f172a !important;
     padding: 0 !important;
     margin: 0 !important;
   }

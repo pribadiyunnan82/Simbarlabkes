@@ -18,6 +18,16 @@ import {
   PurchaseOrderLetter,
 } from '../types/inventory';
 import {
+  SarprasActivity,
+  SarprasAsset,
+  SarprasAssetCondition,
+  SarprasLoan,
+  SarprasMaintenance,
+  SarprasRoom,
+  SarprasSettings,
+  SarprasWorkspaceState,
+} from '../types/sarpras';
+import {
   INITIAL_USERS,
   INITIAL_CATEGORIES,
   INITIAL_UNITS,
@@ -33,6 +43,7 @@ import {
   INITIAL_ORDER_REQUESTS,
   INITIAL_PURCHASE_ORDERS,
 } from '../data/initialData';
+import { INITIAL_SARPRAS_STATE } from '../data/sarprasInitialData';
 import { onAuthStateChanged } from 'firebase/auth';
 import {
   auth,
@@ -204,6 +215,58 @@ interface InventoryContextType {
   resetToDefaultData: () => void;
   exportDatabaseJSON: () => void;
   importDatabaseJSON: (jsonString: string) => { success: boolean; message?: string };
+
+  // Sarpras OS (Sarana & Prasarana Terpusat)
+  sarpras: SarprasWorkspaceState;
+  addSarprasAsset: (
+    data: Omit<SarprasAsset, 'id' | 'jumlahDipinjam' | 'createdAt' | 'updatedAt'>
+  ) => { success: boolean; message?: string; asset?: SarprasAsset };
+  updateSarprasAsset: (
+    id: string,
+    data: Partial<SarprasAsset>
+  ) => { success: boolean; message?: string };
+  deleteSarprasAsset: (id: string) => { success: boolean; message?: string };
+  importSarprasAssets: (
+    rows: Array<Omit<SarprasAsset, 'id' | 'jumlahDipinjam' | 'createdAt' | 'updatedAt'>>
+  ) => { success: boolean; importedCount: number; message: string };
+  addSarprasRoom: (
+    data: Omit<SarprasRoom, 'id' | 'createdAt' | 'updatedAt'>
+  ) => { success: boolean; message?: string; room?: SarprasRoom };
+  updateSarprasRoom: (
+    id: string,
+    data: Partial<SarprasRoom>
+  ) => { success: boolean; message?: string };
+  deleteSarprasRoom: (id: string) => { success: boolean; message?: string };
+  createSarprasLoan: (data: {
+    namaPeminjam: string;
+    unitPeminjam: string;
+    kontakPeminjam?: string;
+    assetId: string;
+    jumlah: number;
+    tanggalPinjam: string;
+    rencanaKembali: string;
+    keperluan: string;
+    catatan?: string;
+  }) => { success: boolean; message?: string; loan?: SarprasLoan };
+  returnSarprasLoan: (
+    loanId: string,
+    payload: {
+      tanggalDikembalikan: string;
+      kondisiKembali: SarprasAssetCondition;
+      catatan?: string;
+    }
+  ) => { success: boolean; message?: string };
+  deleteSarprasLoan: (loanId: string) => { success: boolean; message?: string };
+  addSarprasMaintenance: (
+    data: Omit<SarprasMaintenance, 'id' | 'kodePerawatan' | 'createdAt' | 'updatedAt'>
+  ) => { success: boolean; message?: string; maintenance?: SarprasMaintenance };
+  updateSarprasMaintenance: (
+    id: string,
+    data: Partial<SarprasMaintenance>
+  ) => { success: boolean; message?: string };
+  deleteSarprasMaintenance: (id: string) => { success: boolean; message?: string };
+  updateSarprasSettings: (settings: Partial<SarprasSettings>) => void;
+  resetSarprasData: () => void;
 }
 
 const STORAGE_KEY_PREFIX = 'sim_inv_v4_';
@@ -284,6 +347,35 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrderLetter[]>(() => {
     const saved = localStorage.getItem(STORAGE_KEY_PREFIX + 'purchase_orders');
     return saved ? JSON.parse(saved) : INITIAL_PURCHASE_ORDERS;
+  });
+
+  const [sarpras, setSarpras] = useState<SarprasWorkspaceState>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY_PREFIX + 'sarpras_state');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object') {
+          return {
+            assets: Array.isArray(parsed.assets) ? parsed.assets : INITIAL_SARPRAS_STATE.assets,
+            rooms: Array.isArray(parsed.rooms) ? parsed.rooms : INITIAL_SARPRAS_STATE.rooms,
+            loans: Array.isArray(parsed.loans) ? parsed.loans : INITIAL_SARPRAS_STATE.loans,
+            maintenances: Array.isArray(parsed.maintenances)
+              ? parsed.maintenances
+              : INITIAL_SARPRAS_STATE.maintenances,
+            activities: Array.isArray(parsed.activities)
+              ? parsed.activities
+              : INITIAL_SARPRAS_STATE.activities,
+            settings: {
+              ...INITIAL_SARPRAS_STATE.settings,
+              ...(parsed.settings || {}),
+            },
+          };
+        }
+      }
+    } catch {
+      // Fallback to initial Sarpras state
+    }
+    return INITIAL_SARPRAS_STATE;
   });
 
   // Google Drive Cloud Sync State
@@ -396,6 +488,16 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           if (Array.isArray(snap.auditLogs)) setAuditLogs(snap.auditLogs);
           if (Array.isArray(snap.orderRequests)) setOrderRequests(snap.orderRequests);
           if (Array.isArray(snap.purchaseOrders)) setPurchaseOrders(snap.purchaseOrders);
+          if (snap.sarpras && typeof snap.sarpras === 'object') {
+            setSarpras((prev) => ({
+              ...prev,
+              ...snap.sarpras,
+              settings: {
+                ...INITIAL_SARPRAS_STATE.settings,
+                ...(snap.sarpras.settings || {}),
+              },
+            }));
+          }
           setTimeout(() => {
             isSqlSyncingFromServerRef.current = false;
           }, 500);
@@ -461,6 +563,9 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY_PREFIX + 'purchase_orders', JSON.stringify(purchaseOrders));
   }, [purchaseOrders]);
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEY_PREFIX + 'sarpras_state', JSON.stringify(sarpras));
+  }, [sarpras]);
 
   const logAudit = (activity: string, module: string, oldData?: string, newData?: string) => {
     const newLog: AuditLog = {
@@ -1281,6 +1386,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setAuditLogs(INITIAL_AUDIT_LOGS);
     setOrderRequests(INITIAL_ORDER_REQUESTS);
     setPurchaseOrders(INITIAL_PURCHASE_ORDERS);
+    setSarpras(INITIAL_SARPRAS_STATE);
 
     Object.keys(localStorage)
       .filter((k) => k.startsWith(STORAGE_KEY_PREFIX))
@@ -1308,6 +1414,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       auditLogs,
       orderRequests,
       purchaseOrders,
+      sarpras,
     };
     const jsonStr = JSON.stringify(backup, null, 2);
     const blob = new Blob([jsonStr], { type: 'application/json' });
@@ -1341,6 +1448,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (data.auditLogs) setAuditLogs(data.auditLogs);
       if (data.orderRequests) setOrderRequests(data.orderRequests);
       if (data.purchaseOrders) setPurchaseOrders(data.purchaseOrders);
+      if (data.sarpras) setSarpras(data.sarpras);
 
       logAudit('Memulihkan database dari file cadangan JSON', 'Pengaturan');
       return { success: true };
@@ -1475,6 +1583,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             auditLogs,
             orderRequests,
             purchaseOrders,
+            sarpras,
           },
         };
         const res = await saveCloudSyncFile(payload, token, driveFileId);
@@ -1504,6 +1613,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     users,
     orderRequests,
     purchaseOrders,
+    sarpras,
     isGoogleConnected,
     autoSyncEnabled,
   ]);
@@ -1547,6 +1657,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
               auditLogs,
               orderRequests,
               purchaseOrders,
+              sarpras,
             },
           }),
         });
@@ -1572,6 +1683,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     users,
     orderRequests,
     purchaseOrders,
+    sarpras,
   ]);
 
   const loginWithGoogleDrive = async (): Promise<{
@@ -1616,6 +1728,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           if (payload.data.auditLogs) setAuditLogs(payload.data.auditLogs);
           if (payload.data.orderRequests) setOrderRequests(payload.data.orderRequests);
           if (payload.data.purchaseOrders) setPurchaseOrders(payload.data.purchaseOrders);
+          if (payload.data.sarpras) setSarpras(payload.data.sarpras);
         }
 
         // Match or create session user
@@ -1678,6 +1791,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             auditLogs,
             orderRequests,
             purchaseOrders,
+            sarpras,
           },
         };
         const saved = await saveCloudSyncFile(payload, accessToken, null);
@@ -1782,6 +1896,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           if (payload.data.auditLogs) setAuditLogs(payload.data.auditLogs);
           if (payload.data.orderRequests) setOrderRequests(payload.data.orderRequests);
           if (payload.data.purchaseOrders) setPurchaseOrders(payload.data.purchaseOrders);
+          if (payload.data.sarpras) setSarpras(payload.data.sarpras);
         }
 
         // Match or create session user for this Google account
@@ -1832,6 +1947,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             auditLogs,
             orderRequests,
             purchaseOrders,
+            sarpras,
           },
         };
 
@@ -1905,6 +2021,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           auditLogs,
           orderRequests,
           purchaseOrders,
+          sarpras,
         },
       };
 
@@ -1963,6 +2080,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (payload.data.auditLogs) setAuditLogs(payload.data.auditLogs);
       if (payload.data.orderRequests) setOrderRequests(payload.data.orderRequests);
       if (payload.data.purchaseOrders) setPurchaseOrders(payload.data.purchaseOrders);
+      if (payload.data.sarpras) setSarpras(payload.data.sarpras);
 
       setLastCloudSyncTime(payload.lastUpdated || new Date().toISOString());
       setLastSyncedDevice(payload.device || 'Perangkat Lain');
@@ -1997,6 +2115,517 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     localStorage.removeItem(STORAGE_KEY_PREFIX + 'gdrive_last_sync');
     localStorage.removeItem(STORAGE_KEY_PREFIX + 'gdrive_last_device');
     logAudit('Memutuskan koneksi akun Google Drive', 'Cloud Sync');
+  };
+
+  // =========================================================================
+  // SARPRAS OS (Sarana & Prasarana Operating System) CRUD & Workflow Actions
+  // =========================================================================
+  const pushSarprasActivity = (
+    prevActivities: SarprasActivity[],
+    action: string,
+    target: string,
+    module: SarprasActivity['module']
+  ): SarprasActivity[] => {
+    const newAct: SarprasActivity = {
+      id: 'act-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+      timestamp: new Date().toISOString(),
+      user: currentUser?.name || 'Administrator',
+      action,
+      target,
+      module,
+    };
+    return [newAct, ...prevActivities].slice(0, 60);
+  };
+
+  const addSarprasAsset = (
+    data: Omit<SarprasAsset, 'id' | 'jumlahDipinjam' | 'createdAt' | 'updatedAt'>
+  ) => {
+    const codeClean = data.kodeBarang.trim().toUpperCase();
+    if (!codeClean || !data.namaBarang.trim()) {
+      return { success: false, message: 'Kode Barang dan Nama Barang wajib diisi.' };
+    }
+    if (sarpras.assets.some((a) => a.kodeBarang.trim().toUpperCase() === codeClean)) {
+      return { success: false, message: `Kode Barang "${codeClean}" sudah terdaftar di Sarpras.` };
+    }
+    const now = new Date().toISOString();
+    const newAsset: SarprasAsset = {
+      ...data,
+      kodeBarang: codeClean,
+      jumlah: Math.max(0, Number(data.jumlah) || 0),
+      jumlahDipinjam: 0,
+      id: 'ast-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+      createdAt: now,
+      updatedAt: now,
+    };
+    setSarpras((prev) => ({
+      ...prev,
+      assets: [newAsset, ...prev.assets],
+      activities: pushSarprasActivity(
+        prev.activities,
+        `Menambahkan aset baru ${newAsset.kodeBarang} (${newAsset.namaBarang})`,
+        `${newAsset.jumlah} unit · ${newAsset.kategori}`,
+        'Aset'
+      ),
+    }));
+    logAudit(`Menambahkan aset Sarpras ${newAsset.kodeBarang} - ${newAsset.namaBarang}`, 'Sarpras Aset');
+    return { success: true, asset: newAsset };
+  };
+
+  const updateSarprasAsset = (id: string, data: Partial<SarprasAsset>) => {
+    const existing = sarpras.assets.find((a) => a.id === id);
+    if (!existing) return { success: false, message: 'Aset tidak ditemukan.' };
+    if (data.kodeBarang) {
+      const codeClean = data.kodeBarang.trim().toUpperCase();
+      if (
+        codeClean !== existing.kodeBarang.trim().toUpperCase() &&
+        sarpras.assets.some((a) => a.id !== id && a.kodeBarang.trim().toUpperCase() === codeClean)
+      ) {
+        return { success: false, message: `Kode Barang "${codeClean}" sudah digunakan aset lain.` };
+      }
+    }
+    const now = new Date().toISOString();
+    setSarpras((prev) => ({
+      ...prev,
+      assets: prev.assets.map((a) =>
+        a.id === id
+          ? {
+              ...a,
+              ...data,
+              kodeBarang: data.kodeBarang ? data.kodeBarang.trim().toUpperCase() : a.kodeBarang,
+              jumlah: data.jumlah !== undefined ? Math.max(0, Number(data.jumlah)) : a.jumlah,
+              updatedAt: now,
+            }
+          : a
+      ),
+      activities: pushSarprasActivity(
+        prev.activities,
+        `Memperbarui data aset ${existing.kodeBarang} (${data.namaBarang || existing.namaBarang})`,
+        `Kondisi: ${data.kondisi || existing.kondisi}`,
+        'Aset'
+      ),
+    }));
+    logAudit(`Memperbarui aset Sarpras ${existing.kodeBarang}`, 'Sarpras Aset');
+    return { success: true };
+  };
+
+  const deleteSarprasAsset = (id: string) => {
+    const existing = sarpras.assets.find((a) => a.id === id);
+    if (!existing) return { success: false, message: 'Aset tidak ditemukan.' };
+    const hasActiveLoans = sarpras.loans.some(
+      (l) => l.assetId === id && l.status !== 'Dikembalikan'
+    );
+    if (hasActiveLoans || existing.jumlahDipinjam > 0) {
+      return {
+        success: false,
+        message: 'Aset ini masih memiliki transaksi peminjaman aktif yang belum dikembalikan.',
+      };
+    }
+    setSarpras((prev) => ({
+      ...prev,
+      assets: prev.assets.filter((a) => a.id !== id),
+      activities: pushSarprasActivity(
+        prev.activities,
+        `Menghapus aset ${existing.kodeBarang} (${existing.namaBarang})`,
+        existing.kategori,
+        'Aset'
+      ),
+    }));
+    logAudit(`Menghapus aset Sarpras ${existing.kodeBarang}`, 'Sarpras Aset');
+    return { success: true };
+  };
+
+  const importSarprasAssets = (
+    rows: Array<Omit<SarprasAsset, 'id' | 'jumlahDipinjam' | 'createdAt' | 'updatedAt'>>
+  ) => {
+    if (!rows.length) {
+      return { success: false, importedCount: 0, message: 'Tidak ada baris data valid untuk diimpor.' };
+    }
+    const now = new Date().toISOString();
+    const existingCodes = new Set(sarpras.assets.map((a) => a.kodeBarang.trim().toUpperCase()));
+    const validNewAssets: SarprasAsset[] = [];
+
+    rows.forEach((row, index) => {
+      const code = String(row.kodeBarang || '').trim().toUpperCase();
+      const name = String(row.namaBarang || '').trim();
+      if (!code || !name || existingCodes.has(code)) return;
+      existingCodes.add(code);
+      validNewAssets.push({
+        ...row,
+        kodeBarang: code,
+        namaBarang: name,
+        jumlah: Math.max(1, Number(row.jumlah) || 1),
+        jumlahDipinjam: 0,
+        id: `ast-imp-${Date.now()}-${index}`,
+        createdAt: now,
+        updatedAt: now,
+      });
+    });
+
+    if (validNewAssets.length === 0) {
+      return {
+        success: false,
+        importedCount: 0,
+        message: 'Semua kode barang pada file sudah terdaftar atau format kolom tidak sesuai.',
+      };
+    }
+
+    setSarpras((prev) => ({
+      ...prev,
+      assets: [...validNewAssets, ...prev.assets],
+      activities: pushSarprasActivity(
+        prev.activities,
+        `Mengimpor ${validNewAssets.length} data aset massal via CSV/Excel`,
+        'Manajemen Aset',
+        'Aset'
+      ),
+    }));
+    logAudit(`Impor ${validNewAssets.length} aset Sarpras dari CSV/Excel`, 'Sarpras Aset');
+    return {
+      success: true,
+      importedCount: validNewAssets.length,
+      message: `Berhasil mengimpor ${validNewAssets.length} aset baru ke katalog Sarpras.`,
+    };
+  };
+
+  const addSarprasRoom = (data: Omit<SarprasRoom, 'id' | 'createdAt' | 'updatedAt'>) => {
+    const codeClean = data.kodeRuangan.trim().toUpperCase();
+    if (!codeClean || !data.namaRuangan.trim()) {
+      return { success: false, message: 'Kode Ruangan dan Nama Ruangan wajib diisi.' };
+    }
+    if (sarpras.rooms.some((r) => r.kodeRuangan.trim().toUpperCase() === codeClean)) {
+      return { success: false, message: `Kode Ruangan "${codeClean}" sudah terdaftar.` };
+    }
+    const now = new Date().toISOString();
+    const newRoom: SarprasRoom = {
+      ...data,
+      kodeRuangan: codeClean,
+      kapasitas: Math.max(0, Number(data.kapasitas) || 0),
+      id: 'room-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+      createdAt: now,
+      updatedAt: now,
+    };
+    setSarpras((prev) => ({
+      ...prev,
+      rooms: [...prev.rooms, newRoom],
+      activities: pushSarprasActivity(
+        prev.activities,
+        `Menambahkan ruangan baru ${newRoom.kodeRuangan} (${newRoom.namaRuangan})`,
+        `PJ: ${newRoom.penanggungJawab} · Kapasitas ${newRoom.kapasitas}`,
+        'Ruangan'
+      ),
+    }));
+    logAudit(`Menambahkan ruangan Sarpras ${newRoom.kodeRuangan} - ${newRoom.namaRuangan}`, 'Sarpras Ruangan');
+    return { success: true, room: newRoom };
+  };
+
+  const updateSarprasRoom = (id: string, data: Partial<SarprasRoom>) => {
+    const existing = sarpras.rooms.find((r) => r.id === id);
+    if (!existing) return { success: false, message: 'Ruangan tidak ditemukan.' };
+    const now = new Date().toISOString();
+    setSarpras((prev) => ({
+      ...prev,
+      rooms: prev.rooms.map((r) =>
+        r.id === id
+          ? {
+              ...r,
+              ...data,
+              kodeRuangan: data.kodeRuangan ? data.kodeRuangan.trim().toUpperCase() : r.kodeRuangan,
+              kapasitas: data.kapasitas !== undefined ? Math.max(0, Number(data.kapasitas)) : r.kapasitas,
+              updatedAt: now,
+            }
+          : r
+      ),
+      activities: pushSarprasActivity(
+        prev.activities,
+        `Memperbarui informasi ruangan ${data.namaRuangan || existing.namaRuangan}`,
+        `Tipe: ${data.tipe || existing.tipe}`,
+        'Ruangan'
+      ),
+    }));
+    logAudit(`Memperbarui ruangan Sarpras ${existing.kodeRuangan}`, 'Sarpras Ruangan');
+    return { success: true };
+  };
+
+  const deleteSarprasRoom = (id: string) => {
+    const existing = sarpras.rooms.find((r) => r.id === id);
+    if (!existing) return { success: false, message: 'Ruangan tidak ditemukan.' };
+    if (sarpras.assets.some((a) => a.roomId === id)) {
+      return {
+        success: false,
+        message: 'Ruangan tidak dapat dihapus karena masih menampung aset. Pindahkan aset terlebih dahulu.',
+      };
+    }
+    setSarpras((prev) => ({
+      ...prev,
+      rooms: prev.rooms.filter((r) => r.id !== id),
+      activities: pushSarprasActivity(
+        prev.activities,
+        `Menghapus ruangan ${existing.kodeRuangan} (${existing.namaRuangan})`,
+        existing.tipe,
+        'Ruangan'
+      ),
+    }));
+    logAudit(`Menghapus ruangan Sarpras ${existing.kodeRuangan}`, 'Sarpras Ruangan');
+    return { success: true };
+  };
+
+  const createSarprasLoan = (data: {
+    namaPeminjam: string;
+    unitPeminjam: string;
+    kontakPeminjam?: string;
+    assetId: string;
+    jumlah: number;
+    tanggalPinjam: string;
+    rencanaKembali: string;
+    keperluan: string;
+    catatan?: string;
+  }) => {
+    const asset = sarpras.assets.find((a) => a.id === data.assetId);
+    if (!asset) return { success: false, message: 'Aset yang dipilih tidak ditemukan.' };
+    const qty = Math.max(1, Math.round(Number(data.jumlah) || 0));
+    if (qty <= 0) return { success: false, message: 'Jumlah pinjam minimal 1 unit.' };
+    if (qty > asset.jumlah) {
+      return {
+        success: false,
+        message: `Stok tersedia untuk "${asset.namaBarang}" hanya ${asset.jumlah} unit.`,
+      };
+    }
+    const now = new Date().toISOString();
+    const prefix = 'PJM-' + (data.tanggalPinjam || now.slice(0, 10)).replace(/-/g, '').slice(0, 6);
+    const seq = sarpras.loans.filter((l) => l.kodeTransaksi.startsWith(prefix)).length + 1;
+    const kodeTransaksi = `${prefix}-${String(seq).padStart(3, '0')}`;
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const initialStatus = data.rencanaKembali < todayStr ? 'Terlambat' : 'Dipinjam';
+
+    const newLoan: SarprasLoan = {
+      id: 'ln-' + Date.now(),
+      kodeTransaksi,
+      namaPeminjam: data.namaPeminjam.trim(),
+      unitPeminjam: data.unitPeminjam.trim(),
+      kontakPeminjam: data.kontakPeminjam?.trim(),
+      assetId: data.assetId,
+      jumlah: qty,
+      tanggalPinjam: data.tanggalPinjam,
+      rencanaKembali: data.rencanaKembali,
+      keperluan: data.keperluan.trim(),
+      catatan: data.catatan?.trim(),
+      status: initialStatus,
+      petugas: currentUser?.name || 'Administrator',
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    setSarpras((prev) => ({
+      ...prev,
+      loans: [newLoan, ...prev.loans],
+      assets: prev.assets.map((a) =>
+        a.id === data.assetId
+          ? {
+              ...a,
+              jumlah: Math.max(0, a.jumlah - qty),
+              jumlahDipinjam: (a.jumlahDipinjam || 0) + qty,
+              updatedAt: now,
+            }
+          : a
+      ),
+      activities: pushSarprasActivity(
+        prev.activities,
+        `Mencatat peminjaman ${kodeTransaksi} (${asset.namaBarang} × ${qty})`,
+        `${newLoan.namaPeminjam} · ${newLoan.unitPeminjam}`,
+        'Peminjaman'
+      ),
+    }));
+    logAudit(`Peminjaman Sarpras ${kodeTransaksi}: ${asset.namaBarang} (${qty}) oleh ${newLoan.namaPeminjam}`, 'Sarpras Peminjaman');
+    return { success: true, loan: newLoan };
+  };
+
+  const returnSarprasLoan = (
+    loanId: string,
+    payload: {
+      tanggalDikembalikan: string;
+      kondisiKembali: SarprasAssetCondition;
+      catatan?: string;
+    }
+  ) => {
+    const loan = sarpras.loans.find((l) => l.id === loanId);
+    if (!loan) return { success: false, message: 'Data peminjaman tidak ditemukan.' };
+    if (loan.status === 'Dikembalikan') {
+      return { success: false, message: 'Peminjaman ini sudah dikembalikan sebelumnya.' };
+    }
+    const asset = sarpras.assets.find((a) => a.id === loan.assetId);
+    const now = new Date().toISOString();
+
+    setSarpras((prev) => ({
+      ...prev,
+      loans: prev.loans.map((l) =>
+        l.id === loanId
+          ? {
+              ...l,
+              status: 'Dikembalikan',
+              tanggalDikembalikan: payload.tanggalDikembalikan,
+              kondisiKembali: payload.kondisiKembali,
+              catatan: payload.catatan ? `${l.catatan ? l.catatan + ' | ' : ''}${payload.catatan}` : l.catatan,
+              updatedAt: now,
+            }
+          : l
+      ),
+      assets: prev.assets.map((a) =>
+        a.id === loan.assetId
+          ? {
+              ...a,
+              jumlah: a.jumlah + loan.jumlah,
+              jumlahDipinjam: Math.max(0, (a.jumlahDipinjam || 0) - loan.jumlah),
+              kondisi: payload.kondisiKembali !== 'Baik' ? payload.kondisiKembali : a.kondisi,
+              updatedAt: now,
+            }
+          : a
+      ),
+      activities: pushSarprasActivity(
+        prev.activities,
+        `Menerima pengembalian ${loan.kodeTransaksi} (${asset?.namaBarang || 'Aset'} × ${loan.jumlah})`,
+        `Kondisi kembali: ${payload.kondisiKembali}`,
+        'Peminjaman'
+      ),
+    }));
+    logAudit(`Pengembalian Sarpras ${loan.kodeTransaksi} kondisi ${payload.kondisiKembali}`, 'Sarpras Peminjaman');
+    return { success: true };
+  };
+
+  const deleteSarprasLoan = (loanId: string) => {
+    const loan = sarpras.loans.find((l) => l.id === loanId);
+    if (!loan) return { success: false, message: 'Transaksi tidak ditemukan.' };
+    if (loan.status !== 'Dikembalikan') {
+      return {
+        success: false,
+        message: 'Hanya riwayat transaksi yang sudah dikembalikan yang dapat dihapus.',
+      };
+    }
+    setSarpras((prev) => ({
+      ...prev,
+      loans: prev.loans.filter((l) => l.id !== loanId),
+    }));
+    return { success: true };
+  };
+
+  const addSarprasMaintenance = (
+    data: Omit<SarprasMaintenance, 'id' | 'kodePerawatan' | 'createdAt' | 'updatedAt'>
+  ) => {
+    const asset = sarpras.assets.find((a) => a.id === data.assetId);
+    if (!asset) return { success: false, message: 'Aset tidak ditemukan.' };
+    const now = new Date().toISOString();
+    const prefix = 'MNT-' + (data.tanggalJadwal || now.slice(0, 10)).replace(/-/g, '').slice(0, 6);
+    const seq = sarpras.maintenances.filter((m) => m.kodePerawatan.startsWith(prefix)).length + 1;
+    const kodePerawatan = `${prefix}-${String(seq).padStart(3, '0')}`;
+
+    const newMnt: SarprasMaintenance = {
+      ...data,
+      id: 'mnt-' + Date.now(),
+      kodePerawatan,
+      estimasiBiaya: Math.max(0, Number(data.estimasiBiaya) || 0),
+      biayaRealisasi:
+        data.biayaRealisasi !== undefined ? Math.max(0, Number(data.biayaRealisasi)) : undefined,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    setSarpras((prev) => ({
+      ...prev,
+      maintenances: [newMnt, ...prev.maintenances],
+      assets:
+        newMnt.status === 'Selesai' && newMnt.pulihkanKondisiBaik
+          ? prev.assets.map((a) =>
+              a.id === newMnt.assetId ? { ...a, kondisi: 'Baik', updatedAt: now } : a
+            )
+          : prev.assets,
+      activities: pushSarprasActivity(
+        prev.activities,
+        `Mencatat ${newMnt.jenis.toLowerCase()} ${kodePerawatan} untuk ${asset.namaBarang}`,
+        `${newMnt.teknisiVendor} · Status: ${newMnt.status}`,
+        'Perawatan'
+      ),
+    }));
+    logAudit(`Perawatan Sarpras ${kodePerawatan}: ${asset.namaBarang}`, 'Sarpras Perawatan');
+    return { success: true, maintenance: newMnt };
+  };
+
+  const updateSarprasMaintenance = (id: string, data: Partial<SarprasMaintenance>) => {
+    const existing = sarpras.maintenances.find((m) => m.id === id);
+    if (!existing) return { success: false, message: 'Catatan perawatan tidak ditemukan.' };
+    const asset = sarpras.assets.find((a) => a.id === (data.assetId || existing.assetId));
+    const now = new Date().toISOString();
+    const nextStatus = data.status || existing.status;
+    const shouldRestoreGood =
+      nextStatus === 'Selesai' && (data.pulihkanKondisiBaik ?? existing.pulihkanKondisiBaik);
+
+    setSarpras((prev) => ({
+      ...prev,
+      maintenances: prev.maintenances.map((m) =>
+        m.id === id
+          ? {
+              ...m,
+              ...data,
+              tanggalSelesai:
+                nextStatus === 'Selesai' && !data.tanggalSelesai && !m.tanggalSelesai
+                  ? now.slice(0, 10)
+                  : data.tanggalSelesai ?? m.tanggalSelesai,
+              updatedAt: now,
+            }
+          : m
+      ),
+      assets: shouldRestoreGood
+        ? prev.assets.map((a) =>
+            a.id === (data.assetId || existing.assetId)
+              ? { ...a, kondisi: 'Baik', updatedAt: now }
+              : a
+          )
+        : prev.assets,
+      activities: pushSarprasActivity(
+        prev.activities,
+        `Memperbarui status perawatan ${existing.kodePerawatan} (${asset?.namaBarang || 'Aset'})`,
+        `Status: ${nextStatus}`,
+        'Perawatan'
+      ),
+    }));
+    logAudit(`Update perawatan Sarpras ${existing.kodePerawatan} -> ${nextStatus}`, 'Sarpras Perawatan');
+    return { success: true };
+  };
+
+  const deleteSarprasMaintenance = (id: string) => {
+    const existing = sarpras.maintenances.find((m) => m.id === id);
+    if (!existing) return { success: false, message: 'Catatan perawatan tidak ditemukan.' };
+    setSarpras((prev) => ({
+      ...prev,
+      maintenances: prev.maintenances.filter((m) => m.id !== id),
+      activities: pushSarprasActivity(
+        prev.activities,
+        `Menghapus catatan perawatan ${existing.kodePerawatan}`,
+        existing.jenis,
+        'Perawatan'
+      ),
+    }));
+    return { success: true };
+  };
+
+  const updateSarprasSettings = (settings: Partial<SarprasSettings>) => {
+    setSarpras((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        ...settings,
+      },
+      activities: pushSarprasActivity(
+        prev.activities,
+        'Memperbarui pengaturan identitas instansi & kop laporan Sarpras',
+        settings.namaInstansi || prev.settings.namaInstansi,
+        'Pengaturan'
+      ),
+    }));
+    logAudit('Memperbarui pengaturan instansi Sarpras', 'Sarpras Pengaturan');
+  };
+
+  const resetSarprasData = () => {
+    setSarpras(INITIAL_SARPRAS_STATE);
+    logAudit('Mengembalikan data Sarpras OS ke setelan awal', 'Sarpras Pengaturan');
   };
 
   return (
@@ -2059,6 +2688,22 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         resetToDefaultData,
         exportDatabaseJSON,
         importDatabaseJSON,
+        sarpras,
+        addSarprasAsset,
+        updateSarprasAsset,
+        deleteSarprasAsset,
+        importSarprasAssets,
+        addSarprasRoom,
+        updateSarprasRoom,
+        deleteSarprasRoom,
+        createSarprasLoan,
+        returnSarprasLoan,
+        deleteSarprasLoan,
+        addSarprasMaintenance,
+        updateSarprasMaintenance,
+        deleteSarprasMaintenance,
+        updateSarprasSettings,
+        resetSarprasData,
         isGoogleConnected,
         googleUser,
         cloudSyncStatus,
